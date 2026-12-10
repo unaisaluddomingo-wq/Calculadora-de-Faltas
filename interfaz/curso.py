@@ -1,8 +1,10 @@
 """Datos del curso desde la interfaz grafica: el porcentaje maximo de faltas, la configuracion inicial (porcentaje y
-primeras asignaturas) y terminar el año escolar (borrar la base de datos)."""
+primeras asignaturas), terminar el año escolar (guardar la base de datos en la carpeta cursos) y consultar los cursos
+guardados, que se abren en solo lectura."""
 import os
+from datetime import date
 
-from acciones.db_check import DB_PATH, conectar
+from acciones.db_check import CURSOS_PATH, DB_PATH, conectar
 
 MAX_HORAS = 800
 
@@ -61,7 +63,47 @@ def configurar(datos):
         con.executemany("INSERT INTO asignaturas (nombre, horas) VALUES (?, ?)", nuevas)
 
 
+def nombre_curso():
+    """Curso escolar al que pertenecen los datos (por ejemplo 2025-2026), segun la fecha de la primera falta o la de
+    hoy si no hay faltas. El curso empieza en septiembre."""
+    with conectar() as con:
+        fila = con.execute("SELECT MIN(fecha) FROM faltas").fetchone()
+    dia = date.fromisoformat(fila[0]) if fila and fila[0] else date.today()
+    inicio = dia.year if dia.month >= 9 else dia.year - 1
+    return "{}-{}".format(inicio, inicio + 1)
+
+
 def terminar_año():
-    """Borra la base de datos entera. Al volver a abrir la app empieza la configuracion desde cero."""
-    if DB_PATH.exists():
-        os.remove(DB_PATH)
+    """Mueve la base de datos a la carpeta cursos con el nombre del curso, sin sobrescribir otro curso guardado.
+    Al volver a abrir la app empieza la configuracion desde cero. Devuelve el nombre con el que se ha guardado."""
+    if not DB_PATH.exists():
+        return None
+    nombre = nombre_curso()
+    CURSOS_PATH.mkdir(exist_ok=True)
+    destino = CURSOS_PATH / "{}.db".format(nombre)
+    copia = 2
+    while destino.exists():
+        destino = CURSOS_PATH / "{} ({}).db".format(nombre, copia)
+        copia += 1
+    os.replace(DB_PATH, destino)
+    return destino.stem
+
+
+def cursos_anteriores():
+    """Nombres de los cursos guardados, el mas reciente primero."""
+    if not CURSOS_PATH.exists():
+        return []
+    return [ruta.stem for ruta in sorted(CURSOS_PATH.glob("*.db"), reverse=True)]
+
+
+def leer_curso_anterior(nombre):
+    """Limite, asignaturas y faltas de un curso guardado. Solo acepta nombres de la lista (nunca una ruta cualquiera)."""
+    if nombre not in cursos_anteriores():
+        raise ValueError("Ese curso no existe")
+    with conectar(CURSOS_PATH / "{}.db".format(nombre)) as con:
+        fila = con.execute("SELECT valor FROM config WHERE clave = 'porcentaje_maximo'").fetchone()
+        asignaturas = con.execute("SELECT nombre, horas FROM asignaturas ORDER BY rowid").fetchall()
+        faltas = con.execute("SELECT asignatura, horas, justificada FROM faltas").fetchall()
+    return {"nombre": nombre, "limite": int(fila[0]) if fila else None,
+            "asignaturas": [{"nombre": n, "horas": h} for n, h in asignaturas],
+            "faltas": [{"asignatura": a, "horas": h, "justificada": j} for a, h, j in faltas]}

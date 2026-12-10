@@ -5,12 +5,18 @@ from contextlib import contextmanager
 from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent.parent / "database.db"
+# Al terminar el año escolar la base de datos se mueve aqui con el nombre del curso (por ejemplo 2025-2026.db)
+CURSOS_PATH = DB_PATH.parent / "cursos"
 
 
 @contextmanager
-def conectar():
-    """Abre una conexion a la base de datos: guarda los cambios al salir del with y siempre cierra la conexion."""
-    con = sqlite3.connect(DB_PATH)
+def conectar(ruta=None):
+    """Abre una conexion a la base de datos: guarda los cambios al salir del with y siempre cierra la conexion.
+    Con ruta abre la base de datos de un curso anterior en solo lectura, para que no se pueda modificar."""
+    if ruta is None:
+        con = sqlite3.connect(DB_PATH)
+    else:
+        con = sqlite3.connect("{}?mode=ro".format(Path(ruta).resolve().as_uri()), uri=True)
     try:
         with con:
             yield con

@@ -32,7 +32,7 @@ def menu():
             print("2. Consultar mis faltas")
             print("3. Modificar o borrar una falta")
             print("4. Gestionar asignaturas")
-            print("5. Terminar el año escolar (borra todos los datos)")
+            print("5. Terminar el año escolar (guarda el curso y empieza de cero)")
             print("6. Salir")
             if aviso:
                 print(aviso)

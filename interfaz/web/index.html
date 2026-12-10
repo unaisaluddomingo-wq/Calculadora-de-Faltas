@@ -268,7 +268,8 @@ dialog.sheet[open] { animation: slide .22s ease-out; }
   /* D: datos de la base de datos (los manda el servidor). S: estado de la pantalla. */
   var D = null;
   var S = { modo: "cargando", vista: "resumen", filtro: "", pagF: 0, pagA: 0, sel: null, borrarF: null, editA: null, borrarA: null,
-            terminar: false, editLimite: false, flash: null, editando: null, setup: null, ocupado: false };
+            terminar: false, editLimite: false, flash: null, editando: null, setup: null, ocupado: false,
+            anterior: null, pagH: 0, guardado: null };
 
   var $ = function (id) { return document.getElementById(id); };
   function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -465,12 +466,40 @@ dialog.sheet[open] { animation: slide .22s ease-out; }
       '<section class="block"><h2>Límite de faltas</h2>' + limite +
       '<p>de las horas de cada asignatura. Si lo superas en una asignatura, la suspendes. Cámbialo si tu centro usa otro porcentaje.</p>' +
       (S.editLimite ? "" : '<div><button type="button" class="btn" data-action="edit-limite">Cambiar límite</button></div>') + '</section>' +
-      '<section class="block"><h2>Terminar el año escolar</h2><p>Borra todas tus asignaturas y faltas y cierra la app. La próxima vez que la abras empezarás de cero, eligiendo el límite y tus asignaturas.</p>' +
+      vistaAnteriores() +
+      '<section class="block"><h2>Terminar el año escolar</h2><p>Guarda este curso (' + esc(D.curso) + ') en Cursos anteriores y cierra la app. La próxima vez que la abras empezarás de cero, eligiendo el límite y tus asignaturas.</p>' +
       (S.terminar
-        ? '<div class="confirm"><p>Se borrarán ' + na + (na === 1 ? ' asignatura y ' : ' asignaturas y ') + nf + (nf === 1 ? ' falta' : ' faltas') + '. Esto no se puede deshacer.</p><div class="bar"><button type="button" class="btn danger" data-action="terminar">Borrar todo y cerrar</button><button type="button" class="btn" data-action="cancel-terminar">Cancelar</button></div></div>'
+        ? '<div class="confirm"><p>Se guardará el curso ' + esc(D.curso) + ' con ' + na + (na === 1 ? ' asignatura y ' : ' asignaturas y ') + nf + (nf === 1 ? ' falta' : ' faltas') + ' y la app empezará de cero. Después ya no podrás modificar ese curso, solo consultarlo.</p><div class="bar"><button type="button" class="btn danger" data-action="terminar">Guardar curso y cerrar</button><button type="button" class="btn" data-action="cancel-terminar">Cancelar</button></div></div>'
         : '<div><button type="button" class="btn" data-action="ask-terminar" style="color:var(--red)">Terminar año escolar</button></div>') +
       '</section>';
   };
+
+  /* Cursos guardados al terminar el año: solo consulta */
+  function vistaAnteriores() {
+    var h = '<section class="block"><h2>Cursos anteriores</h2>';
+    if (!D.anteriores.length) return h + '<p>Todavía no hay ninguno. Cuando termines el año escolar, el curso se guardará aquí para que puedas consultarlo.</p></section>';
+    h += '<div style="display:flex;flex-wrap:wrap;gap:8px">' + D.anteriores.map(function (n) {
+      var activo = S.anterior && S.anterior.nombre === n;
+      return '<button type="button" class="btn small' + (activo ? ' primary' : '') + '" data-action="ver-anterior" data-nombre="' + esc(n) + '"' + (activo ? ' aria-pressed="true"' : '') + '>' + esc(n) + '</button>';
+    }).join("") + '</div>';
+    var c = S.anterior;
+    if (!c) return h + '<p>Elige un curso para ver cuántas horas faltaste en cada asignatura.</p></section>';
+    var total = 0, faltadas = 0;
+    c.asignaturas.forEach(function (a) { total += a.horas; });
+    c.faltas.forEach(function (f) { faltadas += f.horas; });
+    var paginas = Math.max(1, Math.ceil(c.asignaturas.length / POR_PAGINA));
+    S.pagH = Math.max(0, Math.min(S.pagH, paginas - 1));
+    var filas = c.asignaturas.slice(S.pagH * POR_PAGINA, S.pagH * POR_PAGINA + POR_PAGINA).map(function (a, k) {
+      var usadas = 0;
+      c.faltas.forEach(function (f) { if (f.asignatura === a.nombre) usadas += f.horas; });
+      var pasado = c.limite !== null && usadas * 100 > c.limite * a.horas;
+      return '<tr><td class="r muted">' + (S.pagH * POR_PAGINA + k + 1) + '.</td><td>' + esc(a.nombre) + '</td><td class="r">' + usadas + ' de ' + a.horas + ' h</td><td class="r">' + pct(usadas / a.horas * 100) + ' %</td>' +
+        '<td' + (pasado ? ' style="color:var(--red);font-weight:500"' : ' class="muted"') + '>' + (pasado ? "Límite superado" : "Dentro del límite") + '</td></tr>';
+    }).join("");
+    return h + '<p><strong style="color:var(--ink)">' + esc(c.nombre) + ':</strong> ' + faltadas + ' de ' + total.toLocaleString("es-ES") + ' horas faltadas' + (c.limite !== null ? ', con un límite del ' + c.limite + ' % por asignatura' : '') + '. Solo se puede consultar.</p>' +
+      '<div class="table-box"><table><thead><tr><th class="r">N.</th><th>Asignatura</th><th class="r">Faltadas</th><th class="r">%</th><th>Estado</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      (paginas > 1 ? pager(S.pagH, paginas, "H") : "") + '</section>';
+  }
 
   function vistaSetup() {
     var st = S.setup;
@@ -502,7 +531,7 @@ dialog.sheet[open] { animation: slide .22s ease-out; }
     var main = $("main");
     if (S.modo === "cargando") main.innerHTML = "";
     else if (S.modo === "sin-conexion") main.innerHTML = '<div class="setup"><h1>La app no está abierta</h1><p class="lead">No se puede conectar con la Calculadora de Faltas. Ábrela desde la carpeta del proyecto con <strong>python app.py</strong>.</p></div>';
-    else if (S.modo === "fin") main.innerHTML = '<div class="setup"><h1>Año escolar terminado</h1><p class="lead">Se han borrado tus asignaturas y faltas. La próxima vez que abras la app empezarás de cero. ¡Mucha suerte en tu nuevo año escolar!</p><p class="lead">Ya puedes cerrar esta ventana.</p></div>';
+    else if (S.modo === "fin") main.innerHTML = '<div class="setup"><h1>Año escolar terminado</h1><p class="lead">' + (S.guardado ? 'Tu curso se ha guardado como ' + esc(S.guardado) + '. Puedes consultarlo en Curso &gt; Cursos anteriores. ' : '') + 'La próxima vez que abras la app empezarás de cero. ¡Mucha suerte en tu nuevo año escolar!</p><p class="lead">Ya puedes cerrar esta ventana.</p></div>';
     else if (S.modo === "setup") main.innerHTML = vistaSetup();
     else main.innerHTML = vistas[S.vista]();
   }
@@ -592,7 +621,17 @@ dialog.sheet[open] { animation: slide .22s ease-out; }
       case "close-sheet": $("sheet").close(); return;
       case "ver-asig": S.vista = "faltas"; S.filtro = el.dataset.nombre; S.pagF = 0; S.sel = null; break;
       case "clear-filter": S.filtro = ""; S.pagF = 0; break;
-      case "pag": if (el.dataset.k === "F") { S.pagF += +el.dataset.d; S.sel = null; } else { S.pagA += +el.dataset.d; S.editA = null; S.borrarA = null; } break;
+      case "pag":
+        if (el.dataset.k === "F") { S.pagF += +el.dataset.d; S.sel = null; }
+        else if (el.dataset.k === "H") { S.pagH += +el.dataset.d; }
+        else { S.pagA += +el.dataset.d; S.editA = null; S.borrarA = null; }
+        break;
+      case "ver-anterior":
+        var cn = el.dataset.nombre;
+        if (S.anterior && S.anterior.nombre === cn) { S.anterior = null; break; }  // pulsarlo otra vez lo cierra
+        api("/api/curso-anterior", { nombre: cn }).then(function (c) { S.anterior = c; S.pagH = 0; render(); })
+          .catch(function (err) { toast(err.message, true); });
+        return;
       case "sel": S.sel = S.sel === +el.dataset.id ? null : +el.dataset.id; S.borrarF = null; break;
       case "edit-falta": abrirFalta(D.faltas.filter(function (x) { return x.id === +el.dataset.id; })[0]); return;
       case "ask-del": S.borrarF = +el.dataset.id; break;
@@ -613,7 +652,7 @@ dialog.sheet[open] { animation: slide .22s ease-out; }
       case "ask-terminar": S.terminar = true; break;
       case "cancel-terminar": S.terminar = false; break;
       case "terminar":
-        api("/api/terminar").then(function () { S.modo = "fin"; render(); }).catch(function (err) { toast(err.message, true); });
+        api("/api/terminar").then(function (r) { S.guardado = r.guardado; S.modo = "fin"; render(); }).catch(function (err) { toast(err.message, true); });
         return;
       case "setup-quitar": S.setup.asignaturas.splice(+el.dataset.i, 1); break;
       case "setup-atras": S.setup.paso = 1; break;

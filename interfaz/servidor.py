@@ -30,7 +30,8 @@ def _estado():
     limite = curso.leer_limite()
     lista = asignaturas.listar()
     return {"limite": limite, "asignaturas": lista, "faltas": faltas.listar(),
-            "configurado": limite is not None and bool(lista)}
+            "configurado": limite is not None and bool(lista),
+            "curso": curso.nombre_curso(), "anteriores": curso.cursos_anteriores()}
 
 
 class _Peticiones(BaseHTTPRequestHandler):
@@ -70,10 +71,21 @@ class _Peticiones(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/terminar":
-            curso.terminar_año()
-            self._responder(200, {"terminado": True})
+            self._responder(200, {"guardado": curso.terminar_año()})
             # el programa se cierra igual que la version de terminal; shutdown() se llama desde otro hilo
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+
+        if self.path == "/api/curso-anterior":
+            # solo lectura: devuelve los datos de un curso guardado, no cambia nada
+            try:
+                largo = int(self.headers.get("Content-Length") or 0)
+                datos = json.loads(self.rfile.read(largo) or b"{}")
+                if not isinstance(datos, dict):
+                    raise ValueError("Datos incorrectos")
+                self._responder(200, curso.leer_curso_anterior(datos.get("nombre")))
+            except (ValueError, sqlite3.Error):
+                self._responder(400, {"error": "No se ha podido abrir ese curso"})
             return
 
         accion = CAMBIOS.get(self.path)
